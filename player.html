@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<style>html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden}iframe{width:100%;height:100%;border:0}</style>
+</head>
+<body>
+<div id="p"></div>
+<script>
+/* T-Rex Loadingscreen - YouTube host page.
+   Runs inside an iframe so YouTube sees a normal https page as the embedder.
+   Controlled by the loading screen through postMessage. */
+(function () {
+    var q = new URLSearchParams(location.search);
+    var id = q.get('id');
+    var role = q.get('role') || 'video';
+    var player = null;
+    var vol = Number(q.get('vol') || 30);
+    var mute = q.get('mute') === '1';
+    var paused = false;
+
+    function send(o) { o.trex = 1; o.role = role; parent.postMessage(o, '*'); }
+
+    function applyAudio() {
+        if (!player || !player.setVolume) return;
+        player.setVolume(vol);
+        mute ? player.mute() : player.unMute();
+    }
+
+    function create(host) {
+        var opts = {
+            videoId: id, width: '100%', height: '100%',
+            playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3,
+                          modestbranding: 1, playsinline: 1, rel: 0, loop: 1, playlist: id },
+            events: {
+                onReady: function (e) {
+                    applyAudio();
+                    if (!paused) e.target.playVideo();
+                    send({ type: 'ready' });
+                },
+                onStateChange: function (e) {
+                    if (e.data === YT.PlayerState.ENDED) { e.target.seekTo(0); if (!paused) e.target.playVideo(); }
+                    if (e.data === YT.PlayerState.PLAYING) {
+                        var t = '';
+                        try { t = e.target.getVideoData().title || ''; } catch (x) {}
+                        send({ type: 'playing', title: t });
+                    }
+                },
+                onError: function (e) {
+                    if (!host && [101, 150, 153].indexOf(e.data) !== -1) {
+                        try { player.destroy(); } catch (x) {}
+                        var d = document.createElement('div'); d.id = 'p'; document.body.appendChild(d);
+                        create('https://www.youtube-nocookie.com');
+                        return;
+                    }
+                    send({ type: 'error', code: e.data });
+                }
+            }
+        };
+        if (host) opts.host = host;
+        player = new YT.Player('p', opts);
+    }
+
+    window.onYouTubeIframeAPIReady = function () { if (id) create(); else send({ type: 'error', code: 'no-id' }); };
+
+    window.addEventListener('message', function (e) {
+        var d = e.data || {};
+        if (!d.trexCmd || !player) return;
+        switch (d.trexCmd) {
+            case 'play':   paused = false; player.playVideo(); break;
+            case 'pause':  paused = true;  player.pauseVideo(); break;
+            case 'volume': vol = Number(d.value); applyAudio(); break;
+            case 'mute':   mute = true;  applyAudio(); break;
+            case 'unmute': mute = false; applyAudio(); break;
+        }
+    });
+
+    var s = document.createElement('script');
+    s.src = 'https://www.youtube.com/iframe_api';
+    document.head.appendChild(s);
+})();
+</script>
+</body>
+</html>
